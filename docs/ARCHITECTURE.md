@@ -208,9 +208,13 @@ export class Game {
   chooseUpgrade(id)        // valid in phase 'upgrade'
   pause() / resume()       // only from 'playing' <-> 'paused'
   resetToMenu()            // phase='menu', rebuild diorama
-  debugSpawn(type, count=1, x?, y?) // test hook; optional but expected by QA
+  debugSpawn(type, count=1, x?, y?) // test hook: spawn living infected north of wall, returns spawned array
+  debugClearWave()         // test hook: kill all living infected + flush remaining spawns, wave clears on next update
+  debugStartWave(index)    // test hook: jump directly to 0-based wave index (new run state if needed), phase='playing'
 }
 ```
+
+Also set `game.aimX, game.aimY` to the current world-space cursor position every update (used by Renderer reticle and orbital strike marker; default to player + facing until mouse moves).
 
 State fields (UI/Renderer/Audio/QA read these):
 - `phase`: `'menu'|'playing'|'upgrade'|'paused'|'victory'|'defeat'`
@@ -247,6 +251,15 @@ State fields (UI/Renderer/Audio/QA read these):
 ### 9a. `infected.js` exports
 
 ```js
+// rig.js exports consumed by infected.js:
+//   initRig(inf) -> void
+//   updateRig(inf, dt, mode) -> void   // reads inf.anim, inf.vx/vy, inf.angle; writes inf.rig pose
+// Shared anim hint object written by infected.js every update:
+//   inf.anim = { mode:'idle'|'walk'|'run'|'crawl'|'hop'|'climb'|'attack'|'stagger'|'smash'|'flare'|'dead',
+//                moving:boolean, speed:0..1, attack:0..1 (windup progress), lookAngle:number }
+// Infected AI calls updateRig(inf, dt, inf.anim.mode) once per update (after setting inf.anim).
+// Rig must also work if inf.rig/anim are missing (lazy init/fallback).
+
 export function createInfected(type, x, y, rng, opts = {}) -> inf
 // inf fields: id, type, spec (archetype), x,y, vx,vy, angle, radius, scale, hp,maxHp,
 //   state: 'approach'|'climb'|'cross'|'hunt'|'attack'|'stagger'|'smash'|'dead'|'flare',

@@ -7,6 +7,17 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "serve": "node tools/serve.mjs",
-    "test": "node --test tests/unit/*.test.mjs"
+    "test": "node --test tests/unit/*.test.mjs",
+    "qa:difficulty": "node tools/qa-difficulty.mjs",
+    "qa:e2e": "node tests/e2e/qa-e2e.mjs",
+    "qa:edge": "node tests/e2e/qa-edge.mjs",
+    "qa:layout": "node tests/e2e/qa-layout.mjs",
+    "qa:perf": "node tests/e2e/qa-perf.mjs",
+    "qa:deploy": "node tests/e2e/qa-deploy.mjs",
+    "qa:fullrun": "node tests/e2e/qa-fullrun.mjs",
+    "qa:shots": "node tests/e2e/qa-shots.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

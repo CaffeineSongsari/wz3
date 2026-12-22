@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#05070a">
+  <meta name="description" content="WZ-3 : 잔열 — RESIDUAL HEAT. 열영상 드론 시점의 탑다운 생존 방어. 하나의 벽, 네 명의 생존자, 일곱 번의 파동.">
+  <title>WZ-3 : 잔열 — RESIDUAL HEAT</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%2305070a'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='25'%20fill='none'%20stroke='%23ff3b30'%20stroke-width='2'%20stroke-dasharray='42%2012'/%3E%3Cpath%20d='M32%2010c6%209-4%2014%202%2023%202-5%207-6%207-6%204%2013-5%2025-13%2025-9%200-16-8-13-19%202-6%206-9%207-14%203%204%206%202%2010-9z'%20fill='%23f2f0e6'/%3E%3C/svg%3E">
+  <link rel="preload" href="./assets/fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles/main.css">
+  <link rel="stylesheet" href="./styles/hud.css">
+  <link rel="stylesheet" href="./styles/screens.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body data-phase="menu">
+  <div id="app" class="app-shell">
+    <canvas id="game-canvas" role="img" aria-label="FLIR 열영상 드론이 비추는 방어선 전장">
+      이 게임은 HTML5 Canvas가 필요합니다. 최신 브라우저에서 실행해 주세요.
+    </canvas>
+
+    <!-- Edge-only scanline / grain atmosphere. Sits below HUD and screens; never intercepts input. -->
+    <div class="fx-atmosphere" aria-hidden="true"></div>
+
+    <!-- =====================================================================
+         HUD (playing / dimmed behind pause)
+         ===================================================================== -->
+    <div id="hud" class="hud-layer is-hidden" role="region" aria-label="전술 HUD" aria-hidden="true" inert>
+      <div class="hud-top">
+        <section class="hud-panel hud-wave" aria-label="파동 정보">
+          <div class="hud-wave-head">
+            <p class="hud-wave-label"><span class="hud-wave-dot" aria-hidden="true"></span><span id="hud-wave-text">WAVE 01 / 07</span></p>
+            <p class="hud-time" aria-label="경과 시간"><span class="micro" aria-hidden="true">T+</span><span id="hud-time">00:00</span></p>
+          </div>
+          <div class="hud-wave-title-row">
+            <h2 class="hud-wave-name" id="hud-wave-name">첫 접촉</h2>
+            <span class="hud-wave-code" id="hud-wave-code">CONTACT</span>
+          </div>
+          <dl class="hud-wave-stats">
+            <div class="hud-stat hud-stat--threat">
+              <dt>잔존 감염자</dt>
+              <dd id="hud-enemies">00</dd>
+            </div>
+            <div class="hud-stat">
+              <dt>처치</dt>
+              <dd id="hud-kills">00</dd>
+            </div>
+            <div class="hud-stat">
+              <dt>점수</dt>
+              <dd id="hud-score">0</dd>
+            </div>
+          </dl>
+        </section>
+
+        <div class="hud-top-center">
+          <div class="hud-telemetry" aria-hidden="true">
+            <div class="tel-row tel-row--top">
+              <span class="tel-line" id="hud-drone-line">WZ-3 // THERMAL OPTIC // LIVE</span>
+              <span class="tel-rec"><i class="rec-dot"></i>REC</span>
+            </div>
+            <div class="tel-compass">
+              <span class="tel-compass-track">
+                <span>W</span><span>NW</span><span class="major">N</span><span>NE</span><span>E</span><span>SE</span><span class="major">S</span><span>SW</span><span>W</span>
+              </span>
+              <span class="tel-compass-pointer"></span>
+            </div>
+            <div class="tel-row tel-row--bottom">
+              <span id="hud-drone-alt">ALT 412M</span>
+              <span id="hud-drone-link">LINK 96%</span>
+              <span id="hud-drone-feed">FLIR-3 // 60Hz</span>
+            </div>
+          </div>
+          <button class="icon-btn hud-mute" id="hud-mute" type="button" data-audio-mute aria-pressed="false" aria-label="음소거" title="음소거 (M)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/>
+              <path class="icon-wave" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/>
+              <path class="icon-slash" d="M4 4l16 16"/>
+            </svg>
+          </button>
+        </div>
+
+        <section class="hud-panel hud-wall" id="hud-wall" aria-label="방벽 상태">
+          <div class="hud-wall-head">
+            <div class="hud-wall-title">
+              <p class="micro">WALL INTEGRITY // <span id="hud-wall-label">방벽</span></p>
+              <p class="hud-wall-alert" id="hud-wall-alert" hidden></p>
+            </div>
+            <p class="hud-wall-pct"><span id="hud-wall-pct">100</span><small>%</small></p>
+          </div>
+          <div class="hud-wall-segs" id="hud-wall-segs" aria-hidden="true">
+            <span class="wall-seg" data-seg="0"><i></i></span>
+            <span class="wall-seg" data-seg="1"><i></i></span>
+            <span class="wall-seg" data-seg="2"><i></i></span>
+            <span class="wall-seg" data-seg="3"><i></i></span>
+            <span class="wall-seg" data-seg="4"><i></i></span>
+          </div>
+          <div class="hud-wall-foot">
+            <span id="hud-wall-state">SEALED // 봉쇄 유지</span>
+            <span class="hud-wall-ticks" aria-hidden="true">S-01 / S-05</span>
+          </div>
+        </section>
+      </div>
+
+      <div class="hud-bottom">
+        <section class="hud-left" aria-label="생존자 상태">
+          <div class="hud-panel hud-vitals" id="hud-vitals">
+            <div class="vitals-head">
+              <span class="micro">VITALS // <span id="hud-vitals-label">체력</span></span>
+              <span class="vitals-number"><b id="hud-hp-num">100</b><span class="vitals-sep">/</span><span id="hud-hp-max">100</span></span>
+            </div>
+            <div class="hp-track"><i id="hud-hp-fill"></i><span class="hp-threshold" aria-hidden="true"></span></div>
+            <div class="vitals-foot">
+              <span id="hud-hp-state">안정 // STABLE</span>
+              <span class="micro" aria-hidden="true">WZ-3 LEAD</span>
+            </div>
+          </div>
+
+          <div class="hud-panel hud-weapon" id="hud-weapon">
+            <div class="weapon-head">
+              <div class="weapon-id">
+                <p class="micro">SLOT <span id="hud-weapon-slot">01</span> // <span id="hud-weapon-class">ASSAULT RIFLE</span></p>
+                <p class="weapon-name" id="hud-weapon-name">TR-9 카빈</p>
+              </div>
+              <p class="ammo" id="hud-ammo-wrap" aria-label="탄약"><b id="hud-ammo">30</b><span class="ammo-sep">/</span><span id="hud-mag">30</span></p>
+            </div>
+            <div class="reload" id="hud-reload">
+              <div class="reload-track"><i id="hud-reload-fill"></i></div>
+              <div class="reload-foot">
+                <span id="hud-reload-label">READY // 준비</span>
+                <span class="reload-key" aria-hidden="true"><kbd>R</kbd></span>
+              </div>
+            </div>
+            <div class="weapon-slots" aria-label="무기 슬롯">
+              <span class="weapon-slot is-active" data-weapon-slot="0"><kbd>1</kbd><span class="ws-name">TR-9 카빈</span></span>
+              <span class="weapon-slot" data-weapon-slot="1"><kbd>2</kbd><span class="ws-name">BR-12 브리처</span></span>
+            </div>
+          </div>
+
+          <div class="hud-panel hud-abilities" aria-label="능력">
+            <div class="ability is-ready" data-ability="lure">
+              <div class="ability-main">
+                <kbd class="ability-key">Q</kbd>
+                <span class="ability-name">열 미끼</span>
+                <span class="ability-state" data-ab-state>READY</span>
+                <span class="ability-charge" data-ab-charge>×1</span>
+              </div>
+              <div class="ability-track" aria-hidden="true"><i data-ab-fill></i></div>
+            </div>
+            <div class="ability is-ready" data-ability="strike">
+              <div class="ability-main">
+                <kbd class="ability-key">F</kbd>
+                <span class="ability-name">궤도 타격</span>
+                <span class="ability-state" data-ab-state>READY</span>
+                <span class="ability-charge" data-ab-charge>×1</span>
+              </div>
+              <div class="ability-track" aria-hidden="true"><i data-ab-fill></i></div>
+            </div>
+            <div class="ability is-ready" data-ability="shove">
+              <div class="ability-main">
+                <kbd class="ability-key ability-key--wide">SPACE</kbd>
+                <span class="ability-name">밀치기</span>
+                <span class="ability-state" data-ab-state>READY</span>
+                <span class="ability-charge" data-ab-charge></span>
+              </div>
+              <div class="ability-track" aria-hidden="true"><i data-ab-fill></i></div>
+            </div>
+          </div>
+        </section>
+
+        <div class="hud-center">
+          <div class="hud-prompt" id="hud-prompt" hidden>
+            <div class="prompt-head">
+              <kbd class="keycap keycap--accent">E</kbd>
+              <span class="prompt-text" id="hud-prompt-text">방벽 수리</span>
+              <span class="prompt-pct" id="hud-prompt-pct">0%</span>
+            </div>
+            <div class="prompt-track"><i id="hud-prompt-fill"></i></div>
+            <div class="prompt-foot">
+              <span id="hud-prompt-sub">길게 누르기</span>
+              <span class="micro" aria-hidden="true">HOLD TO INTERACT</span>
+            </div>
+          </div>
+
+          <div class="hud-subtitle" id="hud-subtitle" role="status" aria-live="polite" aria-atomic="true" hidden>
+            <span class="subtitle-speaker" id="hud-subtitle-speaker">WZ-3</span>
+            <p class="subtitle-text" id="hud-subtitle-text"></p>
+          </div>
+        </div>
+
+        <section class="hud-right" aria-label="분대 상태">
+          <div class="squad-head">
+            <span class="micro">SQUAD // 분대</span>
+            <span class="squad-count" id="hud-squad-count">3 / 3 ACTIVE</span>
+          </div>
+          <div class="squad-list" id="hud-squad-list">
+            <article class="squad-card is-active" data-squad-id="han">
+              <div class="squad-row">
+                <span class="squad-callsign">K-01</span>
+                <span class="squad-badge">활성</span>
+              </div>
+              <div class="squad-row squad-row--name">
+                <span class="squad-name">하나</span>
+                <span class="squad-role">소총수</span>
+              </div>
+              <div class="squad-hp"><i></i></div>
+              <div class="squad-row squad-row--foot">
+                <span class="squad-hp-num">HP 100</span>
+                <span class="squad-note">교전 중</span>
+              </div>
+            </article>
+            <article class="squad-card is-active" data-squad-id="doyun">
+              <div class="squad-row">
+                <span class="squad-callsign">K-02</span>
+                <span class="squad-badge">활성</span>
+              </div>
+              <div class="squad-row squad-row--name">
+                <span class="squad-name">도윤</span>
+                <span class="squad-role">브리처</span>
+              </div>
+              <div class="squad-hp"><i></i></div>
+              <div class="squad-row squad-row--foot">
+                <span class="squad-hp-num">HP 110</span>
+                <span class="squad-note">교전 중</span>
+              </div>
+            </article>
+            <article class="squad-card is-active" data-squad-id="mir">
+              <div class="squad-row">
+                <span class="squad-callsign">K-03</span>
+                <span class="squad-badge">활성</span>
+              </div>
+              <div class="squad-row squad-row--name">
+                <span class="squad-name">미르</span>
+                <span class="squad-role">지정사수</span>
+              </div>
+              <div class="squad-hp"><i></i></div>
+              <div class="squad-row squad-row--foot">
+                <span class="squad-hp-num">HP 90</span>
+                <span class="squad-note">교전 중</span>
+              </div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         SCREENS
+         ===================================================================== -->
+    <main id="screens" class="screen-stack">
+      <!-- TITLE -->
+      <section id="screen-title" class="screen screen-title" data-screen="title" aria-labelledby="title-logo-ko">
+        <header class="title-chrome title-chrome--top">
+          <p class="title-brand">
+            <span class="brand-badge" data-title-code>WZ-3</span>
+            <span class="brand-slash" aria-hidden="true">//</span>
+            <span class="brand-unit">THERMAL RECON UNIT</span>
+          </p>
+          <p class="title-feed">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>LIVE FEED</span>
+            <span class="feed-sep" aria-hidden="true">/</span>
+            <span>FLIR-3</span>
+            <span class="feed-sep" aria-hidden="true">/</span>
+            <span>SECTOR 07</span>
+          </p>
+        </header>
+
+        <div class="title-aside" aria-hidden="true">
+          <div class="reticle">
+            <span class="reticle-ring"></span>
+            <span class="reticle-inner"></span>
+            <span class="reticle-cross reticle-cross--h"></span>
+            <span class="reticle-cross reticle-cross--v"></span>
+            <span class="reticle-tick reticle-tick--n"></span>
+            <span class="reticle-tick reticle-tick--e"></span>
+            <span class="reticle-tick reticle-tick--s"></span>
+            <span class="reticle-tick reticle-tick--w"></span>
+            <span class="reticle-dot"></span>
+            <span class="reticle-meta reticle-meta--top">TARGET MASS // MULTIPLE</span>
+            <span class="reticle-meta reticle-meta--bottom">FLIR-3 · 140M · 24MM</span>
+          </div>
+          <div class="title-rail">
+            <span>THERMAL RECON UNIT</span>
+            <span class="rail-red">NORTH SECTOR</span>
+            <span>07 / WZ-3</span>
+          </div>
+        </div>
+
+        <div class="title-hero">
+          <p class="title-kicker">
+            <span class="kicker-square" aria-hidden="true"></span>
+            <span>QUARANTINE LINE // SECTOR 07</span>
+            <span class="kicker-ko">열영상 작전 기록</span>
+          </p>
+
+          <h1 class="title-logo">
+            <span class="logo-ko-row">
+              <span class="logo-ko" id="title-logo-ko">잔열</span>
+              <span class="logo-serial" aria-hidden="true"><b data-title-code>WZ-3</b><span>// 03</span></span>
+            </span>
+            <span class="logo-en" id="title-logo-en">RESIDUAL HEAT</span>
+          </h1>
+
+          <p class="title-tagline">
+            <span class="tagline-main" id="title-tagline">벽 너머는, 그들 것이다.</span>
+            <span class="tagline-sub" id="title-sub">아직, 열은 남아 있다.</span>
+          </p>
+
+          <p class="title-lore" id="title-lore">WZ-3. 마지막 방벽이 서 있는 곳.<br>북쪽에서 온 것들은 열을 좇는다. 식어 가는 것도, 아직 타오르는 것도.<br>남은 건 다섯 구획의 벽과, 네 명의 열뿐이다.</p>
+
+          <div class="title-actions">
+            <button class="btn btn-primary btn-hero" id="btn-start" type="button" title="클릭 한 번으로 방어 개시">
+              <span class="btn-primary-copy">
+                <span class="btn-primary-label" id="btn-start-label">방어 시작</span>
+                <span class="btn-primary-sub">DEPLOY DEFENSE</span>
+              </span>
+              <svg class="btn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-hero btn-hero--secondary" id="btn-howto" type="button" aria-haspopup="dialog" aria-controls="screen-howto" title="조작법 보기">
+              <span class="btn-ghost-icon" aria-hidden="true">?</span>
+              <span class="btn-ghost-copy">
+                <span class="btn-ghost-label" id="btn-howto-label">조작법</span>
+                <span class="btn-ghost-sub">FIELD MANUAL</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="audio-console audio-console--title" data-audio-console>
+            <button class="icon-btn audio-mute" type="button" data-audio-mute aria-pressed="false" aria-label="음소거" title="음소거 (M)">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/>
+                <path class="icon-wave" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/>
+                <path class="icon-slash" d="M4 4l16 16"/>
+              </svg>
+            </button>
+            <div class="audio-meter">
+              <div class="audio-meter-head">
+                <span class="micro" data-audio-label>AUDIO // 마스터 음량</span>
+                <span class="audio-value" data-audio-value>70%</span>
+              </div>
+              <input class="range" type="range" min="0" max="100" step="1" value="70" data-audio-volume aria-label="마스터 음량">
+            </div>
+          </div>
+        </div>
+
+        <footer class="title-chrome title-chrome--bottom">
+          <p class="title-credits" id="title-footer-text">WZ-3 // THERMAL OPTIC // NORTH SECTOR</p>
+          <p class="title-telemetry" id="title-telemetry" aria-hidden="true">7 WAVES // 4 SURVIVORS // 1 WALL // STATIC BUILD</p>
+        </footer>
+      </section>
+
+      <!-- UPGRADE -->
+      <section id="screen-upgrade" class="screen screen-upgrade" data-screen="upgrade" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" aria-describedby="upgrade-subtitle" hidden aria-hidden="true" inert>
+        <div class="upgrade-head">
+          <p class="upgrade-kicker micro"><span class="kicker-square" aria-hidden="true"></span>FIELD REFIT // 재정비</p>
+          <h2 class="upgrade-title" id="upgrade-title">
+            <span id="upgrade-title-main">재정비</span>
+            <span class="upgrade-title-slash" aria-hidden="true">//</span>
+            <span class="upgrade-title-wave" id="upgrade-title-wave">WAVE 01 클리어</span>
+          </h2>
+          <p class="upgrade-prompt" id="upgrade-prompt">하나를 선택하세요</p>
+          <p class="upgrade-subtitle" id="upgrade-subtitle">한 가지를 챙긴다. 나머지는 버린다.</p>
+        </div>
+        <div class="upgrade-grid" id="upgrade-grid" role="group" aria-label="업그레이드 선택"></div>
+        <div class="upgrade-foot">
+          <p class="upgrade-hint" id="upgrade-hint"><span>클릭 또는</span> <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></p>
+        </div>
+      </section>
+
+      <!-- PAUSE -->
+      <section id="screen-pause" class="screen screen-pause" data-screen="pause" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="pause-subtitle" hidden aria-hidden="true" inert>
+        <div class="pause-panel">
+          <div class="pause-main">
+            <p class="micro pause-code" id="pause-code">PAUSED // THERMAL OPTIC HELD</p>
+            <h2 class="pause-title" id="pause-title">일시 정지</h2>
+            <p class="pause-subtitle" id="pause-subtitle">숨을 고르는 동안에도, 저들은 오고 있다.</p>
+            <p class="pause-meta" id="pause-meta">WAVE 01 / 07 <span aria-hidden="true">//</span> 00:00</p>
+            <div class="pause-actions">
+              <button class="btn btn-primary btn-block" id="btn-resume" type="button">
+                <span class="btn-primary-copy">
+                  <span class="btn-primary-label" id="btn-resume-label">계속하기</span>
+                  <span class="btn-primary-sub">RESUME DEFENSE</span>
+                </span>
+                <svg class="btn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+              </button>
+              <div class="pause-actions-row">
+                <button class="btn btn-ghost btn-block btn-sm" id="btn-restart" type="button"><span id="btn-restart-label">다시 시작</span></button>
+                <button class="btn btn-ghost btn-block btn-sm" id="btn-pause-title" type="button"><span id="btn-pause-title-label">타이틀로</span></button>
+              </div>
+            </div>
+            <div class="audio-console audio-console--pause" data-audio-console>
+              <button class="icon-btn audio-mute" type="button" data-audio-mute aria-pressed="false" aria-label="음소거" title="음소거 (M)">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/>
+                  <path class="icon-wave" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.8a7.4 7.4 0 0 1 0 10.4"/>
+                  <path class="icon-slash" d="M4 4l16 16"/>
+                </svg>
+              </button>
+              <div class="audio-meter">
+                <div class="audio-meter-head">
+                  <span class="micro" data-audio-label>VOLUME // 음량</span>
+                  <span class="audio-value" data-audio-value>70%</span>
+                </div>
+                <input class="range" type="range" min="0" max="100" step="1" value="70" data-audio-volume aria-label="마스터 음량">
+              </div>
+            </div>
+            <p class="pause-hint micro" id="pause-hint">Esc / P — 계속하기</p>
+          </div>
+
+          <aside class="pause-side" aria-labelledby="pause-controls-label">
+            <p class="section-label micro" id="pause-controls-label">조작법 // CONTROLS</p>
+            <ul class="pause-controls" id="pause-controls-list">
+              <li><kbd>WASD / 방향키</kbd><span>이동</span></li>
+              <li><kbd>Shift</kbd><span>전력 질주</span></li>
+              <li><kbd>마우스</kbd><span>조준 · 좌클릭 사격</span></li>
+              <li><kbd>1 / 2</kbd><span>카빈 / 브리처</span></li>
+              <li><kbd>R</kbd><span>재장전</span></li>
+              <li><kbd>Space</kbd><span>밀치기</span></li>
+              <li><kbd>E (길게)</kbd><span>부활 → 방벽 수리</span></li>
+              <li><kbd>Q</kbd><span>열 미끼 투척</span></li>
+              <li><kbd>F</kbd><span>궤도 열 타격</span></li>
+              <li><kbd>Esc / P</kbd><span>일시 정지</span></li>
+              <li><kbd>M</kbd><span>음소거</span></li>
+            </ul>
+            <p class="pause-tip" id="pause-tip">벽이 뚫려도 끝은 아니다. 구획 하나는 되돌릴 수 있다.</p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- RESULT -->
+      <section id="screen-result" class="screen screen-result is-victory" data-screen="result" data-outcome="victory" role="dialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-reason" hidden aria-hidden="true" inert>
+        <div class="result-frame">
+          <div class="result-main">
+            <p class="result-kicker"><span class="kicker-square" aria-hidden="true"></span><span id="result-code">EXTRACTION COMPLETE // WZ-3</span></p>
+            <h2 class="result-title" id="result-title">생존</h2>
+            <p class="result-en" id="result-en">SURVIVED // EXTRACTION COMPLETE</p>
+            <p class="result-reason" id="result-reason">철수 완료 — 벽은 버텼다. 우리는 살아남았다.</p>
+            <p class="result-flavor" id="result-flavor">헬기 소리가 북쪽의 소음을 덮는다. 아직, 우리 쪽에 열이 남아 있다.</p>
+            <div class="result-actions">
+              <button class="btn btn-primary btn-lg" id="btn-result-retry" type="button">
+                <span class="btn-primary-copy">
+                  <span class="btn-primary-label" id="btn-result-retry-label">다시 방어</span>
+                  <span class="btn-primary-sub">REDEPLOY // 재방어</span>
+                </span>
+                <svg class="btn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-lg" id="btn-result-title" type="button">
+                <span class="btn-ghost-copy">
+                  <span class="btn-ghost-label" id="btn-result-title-label">타이틀로</span>
+                  <span class="btn-ghost-sub">MAIN MENU</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <aside class="result-dossier" aria-label="전투 기록">
+            <header class="dossier-head">
+              <span class="micro">AFTER-ACTION REPORT // 전투 기록</span>
+              <span class="dossier-id micro" aria-hidden="true">WZ-3 / FLIR-3</span>
+            </header>
+
+            <div class="result-rank">
+              <div class="rank-emblem" aria-hidden="true">
+                <span class="rank-emblem-letter" id="result-emblem-letter">A</span>
+              </div>
+              <div class="rank-copy">
+                <p class="micro"><span id="result-rank-label">RANK</span> // <span id="result-rank-code">GRADE A</span></p>
+                <p class="rank-name"><span id="result-rank-name">견고</span><span class="rank-en" id="result-rank-en">HARDENED</span></p>
+                <p class="rank-desc" id="result-rank-desc">상처는 깊다. 그러나 선은 지켰다.</p>
+              </div>
+            </div>
+
+            <dl class="result-stats">
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="time">생존 시간</span><span class="stat-en" aria-hidden="true">TIME</span></dt>
+                <dd data-stat-value="time">00:00</dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="kills">사살</span><span class="stat-en" aria-hidden="true">KILLS</span></dt>
+                <dd data-stat-value="kills">0</dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="waves">돌파 파동</span><span class="stat-en" aria-hidden="true">WAVES</span></dt>
+                <dd data-stat-value="waves">0 / 7</dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="wall">방벽 잔존율</span><span class="stat-en" aria-hidden="true">WALL</span></dt>
+                <dd data-stat-value="wall">0%</dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="squad">생존 분대원</span><span class="stat-en" aria-hidden="true">SQUAD</span></dt>
+                <dd><span data-stat-value="squad">0 / 3</span><span class="stat-note" data-stat-note="squad"></span></dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="score">점수</span><span class="stat-en" aria-hidden="true">SCORE</span></dt>
+                <dd data-stat-value="score">0</dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="rank">등급</span><span class="stat-en" aria-hidden="true">RANK</span></dt>
+                <dd data-stat-value="rank">A</dd>
+              </div>
+              <div class="stat-cell">
+                <dt><span class="stat-label" data-stat-label="weapon">주력 무기</span><span class="stat-en" aria-hidden="true">WEAPON</span></dt>
+                <dd data-stat-value="weapon">TR-9</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <!-- HOWTO (modal; opened from title only, so Esc closes the panel before any pause logic exists) -->
+    <div id="screen-howto" class="screen screen-howto" role="dialog" aria-modal="true" aria-labelledby="howto-title" aria-describedby="howto-subtitle" aria-hidden="true" hidden inert>
+      <div class="howto-panel">
+        <header class="howto-head">
+          <div class="howto-head-copy">
+            <p class="micro howto-kicker"><span class="kicker-square" aria-hidden="true"></span>FIELD MANUAL // WZ-3</p>
+            <h2 class="howto-title" id="howto-title">조작법</h2>
+            <p class="howto-subtitle" id="howto-subtitle">벽을 등지고, 네 명이 버틴다.</p>
+          </div>
+          <button class="icon-btn howto-close" id="btn-howto-close" type="button" aria-label="조작법 닫기">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+          </button>
+        </header>
+
+        <div class="howto-grid">
+          <section class="howto-brief" aria-labelledby="howto-goal-title">
+            <div class="howto-goal">
+              <p class="section-label micro">OBJECTIVE // 작전 목표</p>
+              <h3 id="howto-goal-title">7번의 파동을 버티고 철수하라.</h3>
+              <p id="howto-goal-detail">감염체는 벽을 타고 넘거나 벽을 부순다. 플레이어가 쓰러지거나 분대 세 명이 모두 죽으면 방어선은 끝이다.</p>
+            </div>
+            <div class="howto-tips-wrap">
+              <p class="section-label micro">FIELD NOTES // 생존 요령</p>
+              <ol class="howto-tips" id="howto-tips">
+                <li>
+                  <span class="tip-num" aria-hidden="true">01</span>
+                  <div class="tip-copy">
+                    <h3>벽을 지켜라</h3>
+                    <p>방벽은 다섯 구획. 감염체가 넘기 전에 쏘고, 뚫린 구획으로는 그냥 걸어 들어온다.</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="tip-num" aria-hidden="true">02</span>
+                  <div class="tip-copy">
+                    <h3>쓰러진 동료를 일으켜라</h3>
+                    <p>분대원이 쓰러지면 제한 시간 안에 E를 길게 눌러 일으켜라. 시간이 지나면 죽는다.</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="tip-num" aria-hidden="true">03</span>
+                  <div class="tip-copy">
+                    <h3>무리 사이에 미끼와 궤도 타격</h3>
+                    <p>Q 열 미끼로 적을 한곳에 모으고, F 궤도 타격으로 쓸어버려라. Space 밀치기로 붙은 적을 떼어낸다.</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </section>
+
+          <section class="howto-controls" aria-labelledby="howto-controls-title">
+            <p class="section-label micro" id="howto-controls-title">CONTROLS // 키보드 · 마우스</p>
+            <table class="controls-table">
+              <caption class="sr-only">조작 키 목록</caption>
+              <tbody id="howto-controls-body">
+                <tr><th scope="row"><kbd>WASD / 방향키</kbd></th><td>이동</td></tr>
+                <tr><th scope="row"><kbd>Shift (길게)</kbd></th><td>전력 질주</td></tr>
+                <tr><th scope="row"><kbd>마우스</kbd></th><td>조준</td></tr>
+                <tr><th scope="row"><kbd>마우스 좌클릭 (길게)</kbd></th><td>사격</td></tr>
+                <tr><th scope="row"><kbd>1 / 2</kbd></th><td>카빈 / 브리처</td></tr>
+                <tr><th scope="row"><kbd>R</kbd></th><td>재장전</td></tr>
+                <tr><th scope="row"><kbd>Space</kbd></th><td>밀치기 · 붙잡힘 해제</td></tr>
+                <tr><th scope="row"><kbd>E (길게)</kbd></th><td>분대원 부활 → 방벽 수리</td></tr>
+                <tr><th scope="row"><kbd>Q</kbd></th><td>열 미끼 투척</td></tr>
+                <tr><th scope="row"><kbd>F</kbd></th><td>궤도 열 타격</td></tr>
+                <tr><th scope="row"><kbd>Esc / P</kbd></th><td>일시 정지</td></tr>
+                <tr><th scope="row"><kbd>M</kbd></th><td>음소거</td></tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
+
+        <footer class="howto-foot">
+          <p class="howto-foot-note"><span class="howto-foot-mark" aria-hidden="true">!</span><span id="howto-extra-tip">벽이 뚫려도 끝은 아니다. 구획 하나는 되돌릴 수 있다.</span></p>
+          <div class="howto-foot-actions">
+            <button class="btn btn-ghost btn-sm" id="btn-howto-close-foot" type="button"><span>닫기</span><kbd>ESC</kbd></button>
+            <button class="btn btn-primary btn-sm" id="btn-howto-start" type="button">
+              <span id="btn-howto-start-label">방어 시작</span>
+              <svg class="btn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <div id="live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
+
+  <noscript>
+    <div class="noscript" role="alert">
+      <div class="noscript-box">
+        <p class="noscript-code">WZ-3 // SCRIPT OFFLINE</p>
+        <h2>JavaScript가 필요합니다</h2>
+        <p>이 게임은 HTML5 Canvas와 Web Audio로 실행됩니다. 브라우저에서 JavaScript를 허용한 뒤 새로고침하세요.</p>
+      </div>
+    </div>
+  </noscript>
+</body>
+</html>
